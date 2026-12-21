@@ -8,7 +8,7 @@
 <img src="screenshots/preview.svg" width="440" alt="사용 예시" />
 
 ## 설치
-1. Releases에서 ExtensionFolders-1.3.2.personal-extension.zip을 받습니다.
+1. Releases에서 ExtensionFolders-1.3.3.zip을 받습니다.
 2. 마리나라에서 설정 → 확장 → 외부 확장을 엽니다. 파일 가져오기로 설치용 ZIP을 선택합니다.
 3. 확장 이름이 확장 정리함인지 확인합니다. 소스와 아래 권한 안내를 검토하고 신뢰할 때만 실행을 승인합니다.
 4. 외부 확장 목록을 다시 엽니다. 정리함이 보이지 않으면 편집 내용을 저장한 뒤 새로고침합니다.
