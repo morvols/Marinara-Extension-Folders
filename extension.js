@@ -147,7 +147,14 @@
     failed = false,
     revision = 0;
   const names = () => rows.map((r) => r.name);
+  let retryTimer,
+    checking = false;
+  function clearSyncWarning() {
+    window.clearTimeout(retryTimer);
+    bar?.querySelector(".mref-sync-retry")?.remove();
+  }
   function note(text, error = false) {
+    clearSyncWarning();
     if (status) {
       status.textContent = text;
       status.classList.toggle("mref-error", error);
@@ -236,7 +243,8 @@
     return data.map(({ id, label, items }) => ({ id, label, items: [...items] }));
   }
   // The settings DOM in 2.5.3 exposes names only. Never persist the response or other extensions' code.
-  let lastProbe = null;
+  let lastProbe = null,
+    restricted = false;
   async function identityMap(previous, current) {
     const wanted = new Set(current);
     const known = new Set(previous.map((p) => p[1]));
@@ -245,7 +253,7 @@
       lastProbe = null;
       return previous.filter(([, n]) => wanted.has(n));
     }
-    if (lastProbe === missing || typeof marinara.fetch !== "function") return previous;
+    if (restricted || lastProbe === missing || typeof marinara.fetch !== "function") return previous;
     lastProbe = missing;
     try {
       const timeout = new AbortController();
@@ -260,6 +268,11 @@
         });
       } finally {
         clearTimeout(timer);
+      }
+      // Remote installations can restrict the list to admins. Keep using names and the dedicated storage API.
+      if (res.status === 401 || res.status === 403) {
+        restricted = true;
+        return previous;
       }
       if (!res.ok) throw Object.assign(new Error(), { status: res.status });
       const pairs = (await res.json())
@@ -278,6 +291,16 @@
     return previous;
   }
   async function adopt(raw, seq) {
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      Array.isArray(raw) ||
+      (raw.foldersV1 === undefined &&
+        (base !== null ||
+          Object.keys(raw).some((key) => key !== "linksV1") ||
+          (raw.linksV1 !== undefined && !Array.isArray(raw.linksV1))))
+    )
+      throw Error("invalid storage");
     const current = names();
     const prev = Array.isArray(raw.linksV1)
       ? raw.linksV1.filter((p) => Array.isArray(p) && p.length === 2 && p.every(validName))
@@ -907,6 +930,7 @@
       list.classList.add("mref-stack");
   }
   function detach() {
+    clearSyncWarning();
     waitingForLayout = false;
     finishSort();
     roster++;
@@ -998,16 +1022,39 @@
   function refresh() {
     const safe = () =>
       list && loaded && !failed && !pending && !form.children.length && !drag && !sorting && !stopped;
-    if (!safe()) return;
+    if (checking || !safe()) return;
+    checking = true;
     const seq = revision;
     queue = queue.then(async () => {
-      if (seq !== revision || !safe()) return;
       try {
+        if (seq !== revision || !safe()) return;
         const raw = await marinara.storage.get();
-        if (seq === revision && safe() && fingerprint(raw) !== base) await adopt(raw, seq);
+        if (seq !== revision || !safe()) return;
+        if (fingerprint(raw) !== base) await adopt(raw, seq);
+        else if (bar.querySelector(".mref-sync-retry")) note("동기화됨");
       } catch (err) {
+        if (seq !== revision || !safe()) return;
         warn("동기화", err);
-        note("동기화 확인 실패", true);
+        const first = !bar.querySelector(".mref-sync-retry");
+        const code = String(err?.message || "").match(/\b(401|403|404|429|5\d\d)\b/)?.[1];
+        const reason =
+          code === "401"
+            ? "로그인 확인"
+            : code === "403" || code === "404"
+              ? "확장 실행 승인 확인"
+              : code === "429"
+                ? "요청 제한"
+                : code
+                  ? "서버 오류 " + code
+                  : err?.name === "TypeError"
+                    ? "연결 확인"
+                    : "저장소 확인";
+        note("동기화 지연 · " + reason, true);
+        bar.append(button("다시 확인", "동기화 다시 확인", refresh, "mref-sync-retry"));
+        if (first && !["401", "403", "404", "429"].includes(code))
+          retryTimer = window.setTimeout(refresh, 3000);
+      } finally {
+        checking = false;
       }
     });
   }
@@ -1049,6 +1096,7 @@
     if (!document.hidden) refresh();
   }, 30000);
   window.addEventListener("focus", refresh);
+  window.addEventListener("online", refresh);
   marinara.onCleanup(() => {
     stopped = true;
     watch?.disconnect();
@@ -1056,6 +1104,7 @@
     watch = root = null;
     window.clearInterval(sync);
     window.removeEventListener("focus", refresh);
+    window.removeEventListener("online", refresh);
     detach();
     style.remove();
   });
