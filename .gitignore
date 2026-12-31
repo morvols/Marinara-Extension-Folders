@@ -1,0 +1,14 @@
+node_modules/
+*.zip
+*.log
+coverage/
+.env*
+*.pem
+*.key
+*.bak
+*backup*.json
+extension-folders*.json
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
